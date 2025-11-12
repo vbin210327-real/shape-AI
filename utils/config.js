@@ -33,4 +33,21 @@ const env = getEnvVersion()
 const override = getStoredOverride()
 const BASE_URL = override || ENV_BASES[env] || ENV_BASES.develop
 
-module.exports = { BASE_URL }
+// API token: server checks header 'X-Api-Token'. Not a secret; prevents casual abuse.
+function getStoredToken() {
+  try {
+    const v = wx.getStorageSync && wx.getStorageSync('API_TOKEN')
+    if (v && typeof v === 'string') return v
+  } catch (_) {}
+  return ''
+}
+
+const ENV_TOKENS = {
+  develop: 'dev-local-token',
+  trial: 'YOUR_PUBLIC_API_TOKEN',
+  release: 'YOUR_PUBLIC_API_TOKEN'
+}
+
+const API_TOKEN = getStoredToken() || ENV_TOKENS[env]
+
+module.exports = { BASE_URL, API_TOKEN }

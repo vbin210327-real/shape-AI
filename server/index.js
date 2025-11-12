@@ -2,6 +2,8 @@ import express from 'express'
 import multer from 'multer'
 import axios from 'axios'
 import cors from 'cors'
+import helmet from 'helmet'
+import rateLimit from 'express-rate-limit'
 import fs from 'fs'
 import path from 'path'
 import dotenv from 'dotenv'
@@ -9,10 +11,41 @@ import dotenv from 'dotenv'
 dotenv.config()
 
 const app = express()
-app.use(cors())
-app.use(express.json({ limit: '10mb' }))
+// Basic hardening headers
+app.use(helmet())
+
+// CORS: allow only configured origins; allow non-browser requests (no Origin header)
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || [
+  'https://servicewechat.com',
+  'http://localhost:8787',
+  'http://127.0.0.1:8787',
+  'http://localhost:8788',
+  'http://127.0.0.1:8788'
+].join(',')).split(',').map(s => s.trim()).filter(Boolean)
+
+app.use(cors({
+  origin(origin, cb) {
+    if (!origin) return cb(null, true) // allow non-browser callers
+    if (allowedOrigins.includes(origin)) return cb(null, true)
+    return cb(new Error('CORS not allowed'), false)
+  },
+  methods: ['GET', 'POST', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'X-Api-Token', 'X-API-Token'],
+  maxAge: 600
+}))
+
+// Limit JSON body to match upload size
+app.use(express.json({ limit: '8mb' }))
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } })
+
+// Rate limit analyze endpoints
+const analyzeLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false
+})
 
 // Config
 const PORT = process.env.PORT ? Number(process.env.PORT) : 8787
@@ -48,6 +81,34 @@ function computeWeightedScore(subscores) {
 function toDataUrl(mime, buf) {
   const base64 = Buffer.from(buf).toString('base64')
   return `data:${mime};base64,${base64}`
+}
+
+// Security: validate image buffers and MIME types
+const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp'])
+function sniffMime(buf) {
+  if (!buf || buf.length < 3) return null
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg'
+  if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 && buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a) return 'image/png'
+  if (buf.length >= 12 && buf.slice(0, 4).toString('ascii') === 'RIFF' && buf.slice(8, 12).toString('ascii') === 'WEBP') return 'image/webp'
+  return null
+}
+
+function isAllowedMime(m) { return ALLOWED_MIME.has((m || '').toLowerCase()) }
+
+function requireApiToken(req, res, next) {
+  const required = process.env.API_TOKEN
+  const provided = req.get('x-api-token') || req.get('X-Api-Token') || ''
+  if (required && provided !== required) {
+    return res.status(401).json({ ok: false, error: 'unauthorized', message: 'Invalid API token' })
+  }
+  if (!required) {
+    // Warn once in logs when not configured
+    if (!requireApiToken._warned) {
+      console.warn('[SECURITY] API_TOKEN is not set. Consider setting it in production.')
+      requireApiToken._warned = true
+    }
+  }
+  next()
 }
 
 function buildPrompt(weights) {
@@ -121,40 +182,7 @@ async function callDoubaoVision({ dataUrl }) {
     'X-API-Key': ARK_API_KEY
   }
 
-  // Variant A: OpenAI-style types
-  const payloadA = {
-    model: ARK_ENDPOINT_ID || ARK_MODEL,
-    messages: [
-      { role: 'system', content: systemPrompt },
-      {
-        role: 'user',
-        content: [
-          { type: 'text', text: userText },
-          { type: 'image_url', image_url: { url: dataUrl } }
-        ]
-      }
-    ],
-    temperature: 0.2,
-    response_format: { type: 'json_object' }
-  }
-
-  // Variant B: Ark-style types (input_text/input_image) and without response_format
-  const payloadB = {
-    model: ARK_ENDPOINT_ID || ARK_MODEL,
-    messages: [
-      { role: 'system', content: systemPrompt },
-      {
-        role: 'user',
-        content: [
-          { type: 'input_text', text: userText },
-          { type: 'input_image', image_url: { url: dataUrl } }
-        ]
-      }
-    ],
-    temperature: 0.2
-  }
-
-  // Variant C: Ark-style with inline base64 instead of URL
+  // Ark-style with inline base64 instead of URL (safer)
   const base64 = (() => {
     const idx = dataUrl.indexOf(',')
     if (idx !== -1) return dataUrl.slice(idx + 1)
@@ -205,35 +233,22 @@ async function callDoubaoVision({ dataUrl }) {
     return parsed
   }
 
-  try {
-    return await postOnce(payloadA)
-  } catch (errA) {
-    const status = errA.response?.status
-    const msg = errA.response?.data || errA.message
-    // Fallback for schema mismatch or unsupported response_format
-    if (status && (status === 400 || status === 422)) {
-      try {
-        return await postOnce(payloadB)
-      } catch (errB) {
-        const statusB = errB.response?.status
-        if (statusB && (statusB === 400 || statusB === 422)) {
-          return await postOnce(payloadC)
-        }
-        throw errB
-      }
-    }
-    throw errA
-  }
+  // Only use payloadC to avoid provider fetching external URLs
+  return await postOnce(payloadC)
 }
 
 app.get('/health', (_req, res) => {
   res.json({ ok: true })
 })
 
-app.post('/analyze', upload.single('image'), async (req, res) => {
+app.post('/analyze', analyzeLimiter, requireApiToken, upload.single('image'), async (req, res) => {
   try {
-    if (!req.file) return res.status(400).json({ error: 'missing_file', message: 'Please upload an image as field "image".' })
-    const mime = req.file.mimetype || 'image/jpeg'
+    if (!req.file) return res.status(400).json({ ok: false, error: 'missing_file', message: 'Please upload an image as field "image".' })
+    const sniffed = sniffMime(req.file.buffer)
+    const mime = sniffed || req.file.mimetype || 'application/octet-stream'
+    if (!isAllowedMime(mime)) {
+      return res.status(415).json({ ok: false, error: 'unsupported_media_type', message: 'Only JPEG/PNG/WEBP images are allowed' })
+    }
     const dataUrl = toDataUrl(mime, req.file.buffer)
 
     const result = await callDoubaoVision({ dataUrl })
@@ -243,19 +258,26 @@ app.post('/analyze', upload.single('image'), async (req, res) => {
     const detail = err.response?.data || { message: err.message }
     const message = detail?.error?.message || detail?.msg || detail?.message || err.message || 'Unknown error'
     console.error('Analyze error:', { status, message, ark: detail })
-    res.status(status).json({ ok: false, error: 'analysis_failed', message, ark: detail })
+    res.status(status).json({ ok: false, error: 'analysis_failed', message: 'Analysis service failed, please retry later.' })
   }
 })
 
 // Fallback endpoint: accept base64 via JSON body (so client can use wx.request instead of uploadFile)
-app.post('/analyze_base64', async (req, res) => {
+app.post('/analyze_base64', analyzeLimiter, requireApiToken, async (req, res) => {
   try {
     const { dataUrl, image_base64, mime } = req.body || {}
-    let finalDataUrl = dataUrl
-    if (!finalDataUrl && image_base64) {
-      finalDataUrl = `data:${mime || 'image/jpeg'};base64,${image_base64}`
-    }
-    if (!finalDataUrl) {
+    let finalDataUrl = ''
+    if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) {
+      // Only accept inline data URLs with allowed mime
+      const m = dataUrl.slice(5, dataUrl.indexOf(';')).toLowerCase() // between 'data:' and ';'
+      if (!isAllowedMime(m)) return res.status(415).json({ ok: false, error: 'unsupported_media_type', message: 'Only JPEG/PNG/WEBP images are allowed' })
+      if (!/;base64,/.test(dataUrl)) return res.status(400).json({ ok: false, error: 'invalid_data_url', message: 'dataUrl must be base64-encoded' })
+      finalDataUrl = dataUrl
+    } else if (typeof image_base64 === 'string' && image_base64.length > 0) {
+      const m = (mime || 'image/jpeg').toLowerCase()
+      if (!isAllowedMime(m)) return res.status(415).json({ ok: false, error: 'unsupported_media_type', message: 'Only JPEG/PNG/WEBP images are allowed' })
+      finalDataUrl = `data:${m};base64,${image_base64}`
+    } else {
       return res.status(400).json({ ok: false, error: 'missing_image', message: 'Provide dataUrl or image_base64 + mime' })
     }
     const result = await callDoubaoVision({ dataUrl: finalDataUrl })
@@ -265,7 +287,7 @@ app.post('/analyze_base64', async (req, res) => {
     const detail = err.response?.data || { message: err.message }
     const message = detail?.error?.message || detail?.msg || detail?.message || err.message || 'Unknown error'
     console.error('Analyze base64 error:', { status, message, ark: detail })
-    res.status(status).json({ ok: false, error: 'analysis_failed', message, ark: detail })
+    res.status(status).json({ ok: false, error: 'analysis_failed', message: 'Analysis service failed, please retry later.' })
   }
 })
 

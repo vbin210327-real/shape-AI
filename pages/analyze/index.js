@@ -1,4 +1,4 @@
-const { BASE_URL } = require('../../utils/config.js')
+const { BASE_URL, API_TOKEN } = require('../../utils/config.js')
 
 Page({
   data: {
@@ -50,6 +50,7 @@ Page({
       url: `${BASE_URL}/analyze`,
       filePath: imagePath,
       name: 'image',
+      header: { 'X-Api-Token': API_TOKEN },
       formData: {},
       success: (res) => {
         if (res.statusCode !== 200) {
@@ -70,15 +71,15 @@ Page({
       },
       fail: (e) => {
         console.error('uploadFile failed, fallback to base64', e)
-        if (e) {
-          const msg = e.errMsg || ''
-          if (/url not in domain list/i.test(msg)) {
-            this.setData({ error: this.explainDomainError() })
-          } else if (/ECONNREFUSED|ERR_CONNECTION_REFUSED/i.test(msg)) {
-            this.setData({ error: `无法连接后端：${BASE_URL}\n请确认：\n1) 在终端执行 cd server && npm i && npm start\n2) 终端日志显示 Physique AI server running\n3) 端口号与 utils/config.js 的 BASE_URL 一致\n4) 在浏览器/终端访问 ${BASE_URL}/health 返回 {"ok":true}` })
+          if (e) {
+            const msg = e.errMsg || ''
+            if (/url not in domain list/i.test(msg)) {
+              this.setData({ error: this.explainDomainError() })
+            } else if (/ECONNREFUSED|ERR_CONNECTION_REFUSED/i.test(msg)) {
+              this.setData({ error: `无法连接后端：${BASE_URL}\n请确认：\n1) 在终端执行 cd server && npm i && npm start\n2) 终端日志显示 Physique AI server running\n3) 端口号与 utils/config.js 的 BASE_URL 一致\n4) 在浏览器/终端访问 ${BASE_URL}/health 返回 {"ok":true}` })
+            }
           }
-        }
-        this.fallbackAnalyzeBase64(imagePath)
+          this.fallbackAnalyzeBase64(imagePath)
       },
       complete: () => this.setData({ loading: false })
     })
@@ -96,7 +97,7 @@ Page({
           wx.request({
             url: `${BASE_URL}/analyze_base64`,
             method: 'POST',
-            header: { 'Content-Type': 'application/json' },
+            header: { 'Content-Type': 'application/json', 'X-Api-Token': API_TOKEN },
             data: { image_base64: r.data, mime: 'image/jpeg' },
             success: (res) => {
               if (res.statusCode !== 200) {
