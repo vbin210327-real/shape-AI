@@ -1,0 +1,11 @@
+# Server dependencies and environment
+server/node_modules/
+server/.env
+
+# WeChat DevTools artifacts
+miniprogram_npm/
+unpackage/
+
+# macOS
+.DS_Store
+

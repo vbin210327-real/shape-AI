@@ -1,0 +1,46 @@
+<view class="page">
+  <view class="header">
+    <text class="title">男性身材AI评分</text>
+    <text class="subtitle">上传正面站姿清晰照片，自动评估体脂与肌肉形态</text>
+  </view>
+
+  <view class="uploader">
+    <view class="btns">
+      <button type="primary" bindtap="takePhoto">拍照</button>
+      <button bindtap="chooseFromAlbum">从相册选择</button>
+    </view>
+    <block wx:if="{{imagePath}}">
+      <image class="preview" mode="aspectFit" src="{{imagePath}}"></image>
+    </block>
+  </view>
+
+  <view class="actions">
+    <button class="analyze" type="primary" loading="{{loading}}" disabled="{{!imagePath || loading}}" bindtap="analyze">开始分析</button>
+  </view>
+
+  <view wx:if="{{error}}" class="error">{{error}}</view>
+
+  <view wx:if="{{result}}" class="result">
+    <view class="score">综合评分：<text class="score-num">{{result.final_score}}</text> / 10</view>
+    <view class="row"><text>体脂估计：</text><text>{{result.body_fat_percent}} %</text></view>
+    <view class="subscores">
+      <view class="row"><text>体脂得分：</text><text>{{result.subscores.body_fat_score}}</text></view>
+      <view class="row"><text>训练痕迹：</text><text>{{result.subscores.training_marks_score}}</text></view>
+      <view class="row"><text>头肩比：</text><text>{{result.subscores.head_shoulder_ratio_score}}</text></view>
+      <view class="row"><text>腰肩比：</text><text>{{result.subscores.waist_shoulder_ratio_score}}</text></view>
+      <view class="row"><text>肌肉形态：</text><text>{{result.subscores.muscle_shape_score}}</text></view>
+      <view class="row"><text>肌肉围度：</text><text>{{result.subscores.muscle_girth_score}}</text></view>
+    </view>
+    <view class="reasons">
+      <text class="reasons-title">分析要点</text>
+      <block wx:for="{{result.reasons}}" wx:key="*this">
+        <view class="reason">• {{item}}</view>
+      </block>
+      <view wx:if="{{result.uncertain}}" class="tip">提示：图片条件有限（角度/光线/遮挡），结果存在不确定性。</view>
+    </view>
+  </view>
+
+  <view class="footer">
+    <text>仅用于健身参考，不涉及颜值与身份识别。</text>
+  </view>
+</view>
