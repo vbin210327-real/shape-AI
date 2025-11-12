@@ -22,7 +22,6 @@
 
   <view wx:if="{{result}}" class="result">
     <view class="score">综合评分：<text class="score-num">{{result.final_score}}</text> / 10</view>
-    <view class="row"><text>体脂估计：</text><text>{{result.body_fat_percent}} %</text></view>
     <view class="subscores">
       <view class="row"><text>体脂得分：</text><text>{{result.subscores.body_fat_score}}</text></view>
       <view class="row"><text>训练痕迹：</text><text>{{result.subscores.training_marks_score}}</text></view>
@@ -30,6 +29,18 @@
       <view class="row"><text>腰肩比：</text><text>{{result.subscores.waist_shoulder_ratio_score}}</text></view>
       <view class="row"><text>肌肉形态：</text><text>{{result.subscores.muscle_shape_score}}</text></view>
       <view class="row"><text>肌肉围度：</text><text>{{result.subscores.muscle_girth_score}}</text></view>
+      <block wx:if="{{result.extras}}">
+        <view class="row"><text>胸型：</text><text>{{result.extras.chest_shape || '-'}}
+        </text></view>
+        <view class="row"><text>肩膀外翻：</text><text>{{result.extras.shoulder_external_rotation || '-'}}
+        </text></view>
+        <view class="row"><text>骨架：</text><text>{{result.extras.frame_size || '-'}}
+        </text></view>
+        <view class="row"><text>体型：</text><text>{{result.extras.somatotype || '-'}}
+        </text></view>
+        <view class="row"><text>训练年限：</text><text>{{result.extras.training_years != null ? result.extras.training_years + ' 年' : '-'}}
+        </text></view>
+      </block>
     </view>
     <view class="reasons">
       <text class="reasons-title">分析要点</text>

@@ -75,7 +75,7 @@ Page({
           if (/url not in domain list/i.test(msg)) {
             this.setData({ error: this.explainDomainError() })
           } else if (/ECONNREFUSED|ERR_CONNECTION_REFUSED/i.test(msg)) {
-            this.setData({ error: '无法连接后端：http://127.0.0.1:8787\n请确认：\n1) 在终端执行 cd server && npm i && npm start\n2) 终端日志显示 Physique AI server running\n3) 端口号与 utils/config.js 的 BASE_URL 一致\n4) 在浏览器/终端访问 http://127.0.0.1:8787/health 返回 {"ok":true}' })
+            this.setData({ error: `无法连接后端：${BASE_URL}\n请确认：\n1) 在终端执行 cd server && npm i && npm start\n2) 终端日志显示 Physique AI server running\n3) 端口号与 utils/config.js 的 BASE_URL 一致\n4) 在浏览器/终端访问 ${BASE_URL}/health 返回 {"ok":true}` })
           }
         }
         this.fallbackAnalyzeBase64(imagePath)
@@ -118,7 +118,7 @@ Page({
               if (e && /url not in domain list/i.test(e.errMsg || '')) {
                 msg = this.explainDomainError()
               } else if (e && /ECONNREFUSED|ERR_CONNECTION_REFUSED/i.test(e.errMsg || '')) {
-                msg = '无法连接后端：http://127.0.0.1:8787\n请确认：\n1) 在终端执行 cd server && npm i && npm start\n2) 终端日志显示 Physique AI server running\n3) 端口号与 utils/config.js 的 BASE_URL 一致\n4) 在浏览器/终端访问 http://127.0.0.1:8787/health 返回 {"ok":true}'
+                msg = `无法连接后端：${BASE_URL}\n请确认：\n1) 在终端执行 cd server && npm i && npm start\n2) 终端日志显示 Physique AI server running\n3) 端口号与 utils/config.js 的 BASE_URL 一致\n4) 在浏览器/终端访问 ${BASE_URL}/health 返回 {"ok":true}`
               }
               this.setData({ error: msg })
             },

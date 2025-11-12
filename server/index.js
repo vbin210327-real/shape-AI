@@ -21,6 +21,7 @@ const ARK_BASE_URL = process.env.ARK_BASE_URL || 'https://ark.cn-beijing.volces.
 const ARK_MODEL = process.env.ARK_MODEL || 'Doubao-Seed-1.6-vision'
 const ARK_ENDPOINT_ID = process.env.ARK_ENDPOINT_ID || ''
 const ARK_API_KEY = process.env.ARK_API_KEY
+const ARK_TIMEOUT_MS = process.env.ARK_TIMEOUT_MS ? Number(process.env.ARK_TIMEOUT_MS) : 60000
 
 const WEIGHTS = {
   body_fat_score: 0.35,
@@ -61,11 +62,19 @@ Scoring dimensions (higher is better unless noted):
 - muscle_shape_score (0-10): Shape/definition/symmetry of major groups.
 - muscle_girth_score (0-10): Overall muscular circumference without fat.
 
+Extra assessments to always include in 'reasons' and as structured fields:
+- chest_shape: describe chest shape/contour (flat/average/full; upper vs lower chest development).
+- shoulder_external_rotation: degree of anterior/externally rotated shoulders (none/mild/moderate/severe).
+- frame_size: skeletal frame size (small/medium/large) inferred from bone landmarks vs height.
+- somatotype: one of ectomorph(外胚)/mesomorph(中胚)/endomorph(内胚) or mixed.
+- training_years: rough estimate of years of consistent resistance training.
+
 Rules:
 - Consider posture, lighting, clothing; if uncertain, be conservative and mark uncertain true.
 - Only evaluate physique; avoid comments on face/identity.
 - Use Chinese for 'reasons'.
 - Return pure JSON only, no extra text.
+- Ensure the 'reasons' list explicitly contains bullet points for 体脂估计、胸型、肩膀外翻程度、骨架/体型、训练年限 等要点。
 
 Weights for final_score (summing to 1, can renormalize if missing): ${JSON.stringify(weights)}
 
@@ -79,6 +88,13 @@ Output JSON schema strictly:
     "waist_shoulder_ratio_score": number,
     "muscle_shape_score": number,
     "muscle_girth_score": number
+  },
+  "extras": {
+    "chest_shape": string, // e.g. "上胸饱满/均衡/偏平"
+    "shoulder_external_rotation": string, // "无/轻度/中度/重度/不确定"
+    "frame_size": string, // "小/中/大/不确定"
+    "somatotype": string, // "外胚/中胚/内胚/混合/不确定"
+    "training_years": number // rough estimate, can be 0-15
   },
   "final_score": number, // 1-10 with 0.1 precision
   "reasons": string[],
@@ -160,7 +176,7 @@ async function callDoubaoVision({ dataUrl }) {
   }
 
   async function postOnce(payload) {
-    const resp = await axios.post(urlBase, payload, { headers, timeout: 30000 })
+    const resp = await axios.post(urlBase, payload, { headers, timeout: ARK_TIMEOUT_MS })
     const choice = resp.data.choices?.[0]
     const content = choice?.message?.content
     if (!content) throw new Error('No content from model')
@@ -178,6 +194,13 @@ async function callDoubaoVision({ dataUrl }) {
     }
     if (typeof parsed.final_score === 'number') {
       parsed.final_score = Math.max(1, Math.min(10, Number(parsed.final_score.toFixed(1))))
+    }
+    // Normalize reasons and make sure body fat shows up as a bullet point
+    if (!Array.isArray(parsed.reasons)) parsed.reasons = []
+    if (typeof parsed.body_fat_percent === 'number' && !parsed.reasons.some(r => /体脂/.test(String(r)))) {
+      const bf = Math.max(0, Math.min(60, Math.round(parsed.body_fat_percent)))
+      parsed.reasons.unshift(`体脂估计：${bf}%`)
+      parsed.body_fat_percent = bf
     }
     return parsed
   }
